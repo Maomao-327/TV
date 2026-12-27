@@ -1,0 +1,165 @@
+name: Build Maomao TV APK
+
+on:
+  push:
+    branches: [maomao-tv]
+    paths:
+      - ".github/workflows/build-tv.yml"
+      - "app/**"
+      - "catvod/**"
+      - "buildSrc/**"
+      - "gradle/**"
+      - "gradle.properties"
+      - "settings.gradle"
+      - "build.gradle"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: maomao-tv-build
+  cancel-in-progress: false
+
+jobs:
+  build-tv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 37 and native build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --channel=1 --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "platform-tools" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+          if [[ -d "$ANDROID_HOME/platforms/android-37.0" && ! -e "$ANDROID_HOME/platforms/android-37" ]]; then
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+
+      - name: Restore pinned Media3 AAR dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          base="https://raw.githubusercontent.com/ctowl2018/NewTV2/04c49f10fd0c5e2e486c3d844a619b082c4b4d01/app/libs"
+          while read -r name expected; do
+            [[ -n "$name" ]] || continue
+            echo "Downloading $name"
+            curl --fail --location --retry 3 --retry-all-errors "$base/$name" -o "app/libs/$name"
+            actual="$(git hash-object "app/libs/$name")"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::Checksum mismatch for $name (expected $expected, got $actual)"
+              exit 1
+            fi
+            unzip -t "app/libs/$name" >/dev/null
+          done <<'EOF'
+          hiddenapibypass.aar b9e13c56b5e80d08dc35bc4f73dfcaef013804e9
+          lib-common-release.aar a4d35810e2f2cb3d35b62fe3ab162263926cdb88
+          lib-container-release.aar 6d94ebae1f741a5eac51e73ab945b5a3817531d3
+          lib-database-release.aar 9d740444dca6993df064dfbe95af0c83b1bcb086
+          lib-datasource-okhttp-release.aar 97edac7a05a2382a95d601694f00d40e4bb8de48
+          lib-datasource-release.aar eff90aa39d8c0fb7871f6b7be303114b8c7e0534
+          lib-datasource-rtmp-release.aar 01ba387dbcea6dbac950dbe3075823e424196b8d
+          lib-decoder-ffmpeg-release.aar a57af349ae9c39b1c2fd71b481e7d38efd61ce40
+          lib-decoder-mpegh-release.aar 46987dc1702a2089990912ba57411abfb29ff9fe
+          lib-decoder-release.aar 0a3182b3c54ed19db78628510f1960b624b4779f
+          lib-effect-release.aar 00e7d9c0db8f35b0bd6b2ee18e4e2845df77a1cb
+          lib-exoplayer-dash-release.aar 8dfbdd7969a27ef4f78d4da271da98e80dcf821c
+          lib-exoplayer-hls-release.aar d4adfadd50d1262820e9deee590788929e45e380
+          lib-exoplayer-release.aar 87a2cd8877888b5c11786ec00a5c252d8d1a73aa
+          lib-exoplayer-rtsp-release.aar 49071f4bd9aed995737121533fa54803afcda32e
+          lib-exoplayer-smoothstreaming-release.aar 6a89a19fda4be12262e5446cffcee0ac1d0f498a
+          lib-extractor-release.aar 3b34f054bb7017588e34efa4563f9e66058bee32
+          lib-mpvplayer-release.aar eb094889a52517482669777fb88cdd5385bc462c
+          lib-session-release.aar 3c5a122e3fa3c243b6cb06eec106dbfa76855f66
+          lib-ui-danmaku-release.aar 4c6311f5cd009a135b363c8497b50dd6fb23f9b4
+          lib-ui-release.aar 8f8041e5f59ab0f0e7e353d2a5939da46b470bd8
+          EOF
+          echo "All dependency archives passed Git blob SHA and ZIP integrity checks."
+
+      - name: Prepare temporary signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v \
+            -keystore "$GITHUB_WORKSPACE/maomao-tv-build.jks" \
+            -storepass "maomao-tv-temporary" \
+            -keypass "maomao-tv-temporary" \
+            -alias "maomao-tv" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Maomao TV Build"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "storeFile=$GITHUB_WORKSPACE/maomao-tv-build.jks"
+            echo "keyAlias=maomao-tv"
+            echo "storePassword=maomao-tv-temporary"
+          } > local.properties
+
+      - name: Build 64-bit and 32-bit TV APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew :app:assembleLeanbackRelease :app:exportLeanbackReleaseApks \
+            --no-daemon --no-configuration-cache --stacktrace \
+            -PappApplicationId=com.maomao.yingshi.tv \
+            -PappVersionName=5.9.8-maomao.1 \
+            -PappVersionCode=598
+          test -s Release/apk/leanback-arm64_v8a.apk
+          test -s Release/apk/leanback-armeabi_v7a.apk
+          sha256sum Release/apk/*.apk
+          ls -lh Release/apk
+
+      - name: Publish APKs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: maomao-tv-build-${{ github.run_number }}
+          name: "影视TV 安装包 ${{ github.run_number }}"
+          body: |
+            这是基于 FongMi/TV 的个人定制电视版构建。
+
+            - leanback-arm64_v8a.apk：64 位电视版
+            - leanback-armeabi_v7a.apk：32 位电视版
+
+            应用不内置影视内容源，需要用户自行导入合法配置。
+          files: Release/apk/*.apk
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maomao-tv-apks
+          path: Release/apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Clean temporary signing material
+        if: always()
+        run: |
+          rm -f "$GITHUB_WORKSPACE/maomao-tv-build.jks" "$GITHUB_WORKSPACE/local.properties"
