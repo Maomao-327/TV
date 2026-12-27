@@ -1,4 +1,4 @@
-name: Build TV test APK (SDK fix)
+name: Build WebHTV TV APK
 
 on:
   push:
@@ -6,12 +6,6 @@ on:
       - build-tv-sdk-fix
     paths:
       - '.github/workflows/build-tv-sdk-fix.yml'
-      - 'app/**'
-      - 'catvod/**'
-      - 'build.gradle'
-      - 'settings.gradle'
-      - 'gradle/**'
-      - 'buildSrc/**'
   workflow_dispatch:
 
 permissions:
@@ -23,22 +17,32 @@ concurrency:
 
 jobs:
   build:
-    name: Build Android TV APKs
+    name: Build Android TV APK (ARM64)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
-      - name: Checkout source
+      - name: Checkout complete TV source with bundled player dependencies
         uses: actions/checkout@v4
         with:
-          ref: build-tv-sdk-fix
+          repository: Silent1566/webhtv
+          ref: 4fe5be37caf6a665c9d41bf2952c34efb116bc98
+          path: source
+          fetch-depth: 1
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: source/**/*.gradle*
 
-      - name: Install Android command-line tools
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Android SDK, NDK and CMake
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
@@ -50,42 +54,43 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-28" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          curl -fsSL -o "$RUNNER_TEMP/platform-37.zip" https://dl.google.com/android/repository/platform-37.0_r01.zip
+          mkdir -p "$RUNNER_TEMP/platform-37"
+          unzip -q "$RUNNER_TEMP/platform-37.zip" -d "$RUNNER_TEMP/platform-37"
+          platform_jar="$(find "$RUNNER_TEMP/platform-37" -name android.jar -print -quit)"
+          test -n "$platform_jar"
+          mv "$(dirname "$platform_jar")" "$ANDROID_HOME/platforms/android-37"
 
-      - name: Create temporary test signing key
+      - name: Verify bundled native player assets
+        working-directory: source
+        run: bash scripts/verify_mpv_native_assets.sh --require-elf
+
+      - name: Build Android TV APK
+        working-directory: source
         run: |
-          keytool -genkeypair -noprompt \
-            -keystore "$RUNNER_TEMP/tv-test-signing.jks" \
-            -storepass "tv-test-only-2026" \
-            -keypass "tv-test-only-2026" \
-            -alias "tvtest" \
-            -keyalg RSA -keysize 2048 -validity 3650 \
-            -dname "CN=Personal TV Test Build"
-          {
-            echo "sdk.dir=$ANDROID_HOME"
-            echo "cmake.dir=$ANDROID_HOME/cmake/3.22.1"
-            echo "storeFile=$RUNNER_TEMP/tv-test-signing.jks"
-            echo "keyAlias=tvtest"
-            echo "keyPassword=tv-test-only-2026"
-            echo "storePassword=tv-test-only-2026"
-          } > local.properties
+          chmod +x ./gradlew
+          ./gradlew :app:assembleLeanbackArm64_v8aDebug --no-daemon --stacktrace
 
-      - name: Build Android TV debug APKs
+      - name: Verify and collect APK
+        working-directory: source
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleLeanbackDebug \
-            --no-configuration-cache --no-daemon --stacktrace
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          mapfile -t apks < <(find app/build/outputs/apk -type f -name '*.apk' -path '*leanback*arm64*debug*')
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected one ARM64 TV debug APK, found ${#apks[@]}"
+            find app/build/outputs/apk -type f -name '*.apk' -print || true
+            exit 1
+          fi
+          cp "${apks[0]}" "$GITHUB_WORKSPACE/dist/WebHTV-TV-ARM64.apk"
+          ls -lh "$GITHUB_WORKSPACE/dist/WebHTV-TV-ARM64.apk"
+          file "$GITHUB_WORKSPACE/dist/WebHTV-TV-ARM64.apk"
 
-      - name: Verify APK outputs
-        run: |
-          set -e
-          find app/build/outputs/apk/leanback/debug -maxdepth 1 -type f -name '*.apk' -print
-          test "$(find app/build/outputs/apk/leanback/debug -maxdepth 1 -type f -name '*.apk' | wc -l)" -ge 1
-
-      - name: Upload TV APK artifacts
+      - name: Upload installable TV APK
         uses: actions/upload-artifact@v4
         with:
-          name: tv-test-apk
-          path: app/build/outputs/apk/leanback/debug/*.apk
+          name: WebHTV-TV-ARM64-APK
+          path: dist/WebHTV-TV-ARM64.apk
           if-no-files-found: error
           retention-days: 14
