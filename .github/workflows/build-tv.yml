@@ -1,0 +1,84 @@
+name: Build TV test APK
+
+on:
+  push:
+    branches:
+      - build-tv-first-test
+    paths:
+      - '.github/workflows/build-tv.yml'
+      - 'app/**'
+      - 'catvod/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - 'buildSrc/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-test-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android TV APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: build-tv-first-test
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build components
+        run: |
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Create temporary test signing key
+        run: |
+          keytool -genkeypair -noprompt \
+            -keystore "$RUNNER_TEMP/tv-test-signing.jks" \
+            -storepass "tv-test-only-2026" \
+            -keypass "tv-test-only-2026" \
+            -alias "tvtest" \
+            -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=Personal TV Test Build"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "cmake.dir=$ANDROID_HOME/cmake/3.22.1"
+            echo "storeFile=$RUNNER_TEMP/tv-test-signing.jks"
+            echo "keyAlias=tvtest"
+            echo "keyPassword=tv-test-only-2026"
+            echo "storePassword=tv-test-only-2026"
+          } > local.properties
+
+      - name: Build Android TV debug APKs
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleLeanbackDebug \
+            --no-configuration-cache --no-daemon --stacktrace
+
+      - name: Verify APK outputs
+        run: |
+          set -e
+          find app/build/outputs/apk/leanback/debug -maxdepth 1 -type f -name '*.apk' -print
+          test "$(find app/build/outputs/apk/leanback/debug -maxdepth 1 -type f -name '*.apk' | wc -l)" -ge 1
+
+      - name: Upload TV APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-test-apk
+          path: app/build/outputs/apk/leanback/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
