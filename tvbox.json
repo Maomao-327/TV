@@ -1,10 +1,16 @@
 {
   "sites": [],
   "parses": [],
-  "lives": [],
+  "lives": [
+    {
+      "name": "直播",
+      "url": "./live.json"
+    }
+  ],
   "flags": [],
   "ijk": [],
   "ads": [],
   "wallpaper": "",
-  "spider": ""
+  "spider": "",
+  "notice": "配置已就绪。请添加你拥有授权的点播 API 或直播源后使用。"
 }
