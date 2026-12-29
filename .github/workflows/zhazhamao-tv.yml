@@ -1,4 +1,5 @@
 name: Build 渣渣猫 TV APK
+# CI trigger: authorized build run
 
 on:
   workflow_dispatch:
