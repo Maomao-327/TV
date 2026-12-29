@@ -122,6 +122,8 @@ dependencies {
     implementation libs.concurrent.futures
     implementation libs.lifecycle.service
     implementation libs.media
+    // Explicit Media3 UI dependency for the PlayerView layout resources (exo_duration, etc.).
+    implementation 'androidx.media3:media3-ui:1.11.2'
     implementation libs.palette
     implementation libs.recyclerview
     implementation libs.room.runtime
