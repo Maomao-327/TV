@@ -1,12 +1,17 @@
 {
-  "sites": [],
-  "parses": [],
-  "lives": [
+  "sites": [
     {
-      "name": "直播",
-      "url": "./live.json"
+      "key": "bfzy",
+      "name": "暴风资源（公开采集API）",
+      "type": 1,
+      "api": "https://bfzyapi.com/api.php/provide/vod/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
     }
   ],
+  "parses": [],
+  "lives": [],
   "flags": [],
   "ijk": [],
   "ads": [],
