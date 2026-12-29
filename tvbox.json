@@ -11,7 +11,13 @@
     }
   ],
   "parses": [],
-  "lives": [],
+  "lives": [
+    {
+      "name": "中国公开电视直播",
+      "type": 0,
+      "url": "./live.json"
+    }
+  ],
   "flags": [],
   "ijk": [],
   "ads": [],
