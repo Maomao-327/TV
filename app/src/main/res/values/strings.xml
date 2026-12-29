@@ -1,6 +1,7 @@
 <resources xmlns:xliff="http://schemas.android.com/apk/res-auto">
 
     <!-- App -->
+    <!-- Branded build: 渣渣猫 -->
     <string name="app_name">渣渣猫</string>
 
     <!-- Live -->
