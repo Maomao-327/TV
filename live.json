@@ -1,3 +1,9 @@
 {
-  "lives": []
+  "lives": [
+    {
+      "name": "中国公开电视直播",
+      "type": 0,
+      "url": "https://iptv-org.github.io/iptv/countries/cn.m3u"
+    }
+  ]
 }
